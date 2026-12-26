@@ -625,6 +625,84 @@ input[type="range"] {
   font-size: 12.5px;
 }
 
+/* Setup Checklist */
+.checklist {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13.5px;
+}
+
+.checklist li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.chk-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  flex-shrink: 0;
+}
+
+.chk-dot.ok {
+  background: var(--success);
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16);
+}
+
+.chk-dot.warn {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
+}
+
+/* Drag state for slides */
+.slide-row.dragging {
+  opacity: 0.45;
+  border-color: var(--primary);
+}
+
+/* Viewport toggle buttons in Preview */
+.vp-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.vp-btn:hover { background: var(--surface-subtle); color: var(--text); }
+.vp-btn.active { background: var(--primary-soft); color: var(--primary); border-color: rgba(124, 58, 237, 0.25); }
+
+.preview-stage { flex: 1; padding: 14px; min-height: 0; display: flex; align-items: center; justify-content: center; }
+
+.preview-pane.tablet-frame .device-frame {
+  width: 380px;
+  max-width: 100%;
+  height: 540px;
+  max-height: 100%;
+  border-radius: 22px;
+  border: 6px solid #1e293b;
+}
+
+.preview-pane.mobile-frame .device-frame {
+  width: 318px;
+  max-width: 100%;
+  height: 620px;
+  max-height: 100%;
+  border-radius: 32px;
+  border: 7px solid #0f172a;
+}
+
 /* Live Preview Studio */
 .preview-pane {
   position: fixed;

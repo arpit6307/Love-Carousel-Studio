@@ -54,6 +54,7 @@ let replaceTargetIndex = -1;
 let pendingAudioFile = null;
 let lastFailedUpload = null;
 let autoSaveTimer = null;
+let dragSourceIndex = null;
 let undoSnapshot = null;
 
 /* ---------- Fun FX: Confetti & Mini Heart ---------- */
@@ -160,8 +161,21 @@ function countChanges() {
   return count;
 }
 
+function setChecklistItem(id, ok, text) {
+  const el = $(id);
+  if (!el) return;
+  el.innerHTML = "";
+  const dot = document.createElement("span");
+  dot.className = `chk-dot ${ok ? "ok" : "warn"}`;
+  const span = document.createElement("span");
+  span.textContent = text;
+  el.appendChild(dot);
+  el.appendChild(span);
+}
+
 function updateHomeStats() {
   const vis = draftData.slides.filter((s) => s.visible !== false).length;
+  const cloudReady = Boolean(cloudinaryCfg.cloudName && cloudinaryCfg.preset);
   $("homeLastPublish").textContent = `Last publish: ${formatTimestamp(lastPublishedAt)}`;
   $("homeMediaCount").textContent = `${vis} photos`;
   $("homeSongCount").textContent = draftData.song.url ? "1 song" : "No song";
@@ -173,6 +187,10 @@ function updateHomeStats() {
     $("homeChangesTitle").textContent = "Sab synced hai";
     $("homeChangesSub").textContent = "Live aur draft same hain";
   }
+  setChecklistItem("chkFirebase", isFirebaseConfigured(), isFirebaseConfigured() ? "Firebase connected" : "Firebase not configured");
+  setChecklistItem("chkAuth", Boolean(currentUser), currentUser ? `Signed in as ${currentUser.email}` : "Admin not signed in");
+  setChecklistItem("chkCloudinary", cloudReady, cloudReady ? "Cloudinary configured" : "Cloudinary missing (Style tab)");
+  setChecklistItem("chkSlides", vis >= MIN_SLIDES, `${vis} visible photo card(s)`);
 }
 
 function markChanged(previewExtra = {}) {
@@ -312,6 +330,7 @@ function populateForms() {
   $("genHeaderText").value = draftData.general.headerText || "";
   $("genName").value = draftData.general.name || "";
   $("genEmoji").value = draftData.general.emoji || "";
+  $("genFaviconUrl").value = draftData.general.faviconUrl || "";
 
   $("bdayEnabled").checked = draftData.birthday.enabled !== false;
   $("bdayTitle").value = draftData.birthday.title || "";
@@ -350,8 +369,12 @@ function populateForms() {
 
   $("snowOn").checked = draftData.effects.snow.on !== false;
   $("snowColor").value = draftData.effects.snow.color || "#f0abfc";
+  $("snowRate").value = String(draftData.effects.snow.rate || 150);
+  $("snowRateVal").textContent = `${draftData.effects.snow.rate || 150}ms`;
   $("heartsOn").checked = draftData.effects.hearts.on !== false;
   $("heartsEmoji").value = draftData.effects.hearts.emoji || "❤️";
+  $("heartsCount").value = String(draftData.effects.hearts.count || 5);
+  $("heartsCountVal").textContent = String(draftData.effects.hearts.count || 5);
   $("shakeOn").checked = draftData.effects.shake !== false;
   $("fireworksOn").checked = draftData.effects.fireworks.on !== false;
   $("fireworksDuration").value = String(draftData.effects.fireworks.durationSec || 20);
@@ -380,6 +403,20 @@ function renderSlidesList() {
   draftData.slides.forEach((slide, idx) => {
     const row = document.createElement("div");
     row.className = `slide-row${slide.visible === false ? " is-hidden" : ""}`;
+    row.draggable = true;
+    row.addEventListener("dragstart", () => { dragSourceIndex = idx; row.classList.add("dragging"); });
+    row.addEventListener("dragend", () => { dragSourceIndex = null; row.classList.remove("dragging"); });
+    row.addEventListener("dragover", (e) => e.preventDefault());
+    row.addEventListener("drop", (e) => {
+      e.preventDefault();
+      if (dragSourceIndex === null || dragSourceIndex === idx) return;
+      const [moved] = draftData.slides.splice(dragSourceIndex, 1);
+      draftData.slides.splice(idx, 0, moved);
+      dragSourceIndex = null;
+      renderSlidesList();
+      renderTriggerSlideOptions();
+      markChanged({ slideIndex: idx });
+    });
     row.addEventListener("click", (e) => {
       if (e.target.closest("button")) return;
       openPhotoSheet(idx);
@@ -679,6 +716,7 @@ bind("genTabTitle", (v) => (draftData.general.tabTitle = v));
 bind("genHeaderText", (v) => (draftData.general.headerText = v));
 bind("genName", (v) => (draftData.general.name = v));
 bind("genEmoji", (v) => (draftData.general.emoji = v));
+bind("genFaviconUrl", (v) => (draftData.general.faviconUrl = v.trim()));
 
 bindChk("bdayEnabled", (v) => (draftData.birthday.enabled = v));
 bind("bdayTitle", (v) => (draftData.birthday.title = v));
@@ -711,8 +749,10 @@ bind("captionSize", (v) => { draftData.theme.captionSize = Number(v); $("caption
 
 bindChk("snowOn", (v) => (draftData.effects.snow.on = v));
 bind("snowColor", (v) => (draftData.effects.snow.color = v));
+bind("snowRate", (v) => { draftData.effects.snow.rate = Number(v); $("snowRateVal").textContent = `${v}ms`; });
 bindChk("heartsOn", (v) => (draftData.effects.hearts.on = v));
 bind("heartsEmoji", (v) => (draftData.effects.hearts.emoji = v));
+bind("heartsCount", (v) => { draftData.effects.hearts.count = Number(v); $("heartsCountVal").textContent = String(v); });
 bindChk("shakeOn", (v) => (draftData.effects.shake = v));
 bindChk("fireworksOn", (v) => (draftData.effects.fireworks.on = v));
 bind("fireworksDuration", (v) => { draftData.effects.fireworks.durationSec = Number(v); $("fireworksDurationVal").textContent = `${v} sec`; });
@@ -814,6 +854,14 @@ $("restoreBackupInput").addEventListener("change", async (e) => {
     showToast("Invalid JSON backup file.", { error: true });
   }
 });
+$("resetDefaultsBtn").addEventListener("click", async () => {
+  const ok = await askConfirm({ title: "Reset to defaults?", message: "Saare draft edits original default content par revert ho jayenge.", okText: "Reset" });
+  if (!ok) return;
+  draftData = cloneData(DEFAULT_SITE_DATA);
+  populateForms();
+  markChanged();
+  showToast("Draft defaults par reset ho gaya!");
+});
 $("refreshHistoryBtn").addEventListener("click", async () => {
   const box = $("historyList");
   box.classList.toggle("hidden");
@@ -840,7 +888,20 @@ $("refreshHistoryBtn").addEventListener("click", async () => {
   }
 });
 
-/* Preview Open / Close / Reload */
+/* Preview Viewport Toggles + Open / Close / Reload */
+const setViewport = (mode) => {
+  const pane = $("previewPane");
+  pane.classList.remove("tablet-frame", "mobile-frame");
+  $("previewDesktopBtn")?.classList.toggle("active", mode === "desktop");
+  $("previewTabletBtn")?.classList.toggle("active", mode === "tablet");
+  $("previewMobileBtn")?.classList.toggle("active", mode === "mobile");
+  if (mode === "tablet") pane.classList.add("tablet-frame");
+  if (mode === "mobile") pane.classList.add("mobile-frame");
+};
+$("previewDesktopBtn")?.addEventListener("click", () => setViewport("desktop"));
+$("previewTabletBtn")?.addEventListener("click", () => setViewport("tablet"));
+$("previewMobileBtn")?.addEventListener("click", () => setViewport("mobile"));
+
 const openMobilePreview = () => { $("previewPane").classList.add("open"); pushPreview(); };
 $("homePreviewBtn").addEventListener("click", openMobilePreview);
 $("stylePreviewBtn").addEventListener("click", openMobilePreview);
