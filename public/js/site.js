@@ -5,7 +5,7 @@
  */
 
 import { DEFAULT_SITE_DATA, normalizeSiteData, isSafeUrl, optimizeCloudinaryUrl } from "./defaults.js";
-import { fetchLiveSite, isFirebaseConfigured } from "./firebase.js";
+import { fetchLiveSite, isFirebaseConfigured, recordProposalYes } from "./firebase.js";
 
 const DRAG_THRESHOLD_PX = 10;
 const isPreviewMode = new URLSearchParams(window.location.search).get("preview") === "1";
@@ -444,6 +444,13 @@ function handleProposalYes() {
   const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
   for (let i = 0; i < 16; i++) {
     setTimeout(() => spawnHearts(cx + (Math.random() - 0.5) * 240, cy + (Math.random() - 0.5) * 140), i * 80);
+  }
+  // Save response silently to Firestore (skip in Admin preview mode)
+  if (!isPreviewMode && isFirebaseConfigured()) {
+    const device = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "Mobile" : "Desktop";
+    recordProposalYes({ name: siteData.general?.name || "Her", device }).catch((err) => {
+      console.warn("Could not record response:", err);
+    });
   }
 }
 

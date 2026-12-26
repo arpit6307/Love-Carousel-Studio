@@ -36,6 +36,8 @@ import {
   fetchCloudinaryConfig,
   saveCloudinaryConfig,
   fetchPublishHistory,
+  fetchProposalResponses,
+  deleteProposalResponse,
   formatTimestamp
 } from "./firebase.js";
 import { uploadToCloudinary, formatBytes } from "./upload.js";
@@ -333,10 +335,57 @@ async function loadData() {
     populateForms();
     updateHomeStats();
     pushPreview();
+    loadResponses();
   } catch (err) {
     showToast(`Data load fail: ${err.message}`, { error: true });
   }
 }
+
+async function loadResponses() {
+  const box = $("responsesList");
+  if (!box) return;
+  try {
+    const items = await fetchProposalResponses(10);
+    box.innerHTML = "";
+    if (!items.length) {
+      box.innerHTML = '<p class="muted">Abhi tak koi response nahi aaya hai. Jaise hi woh "Yes!" dabayengi, exact time aur device yahan dikhega.</p>';
+      return;
+    }
+    items.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "response-row";
+      const meta = document.createElement("div");
+      meta.className = "response-meta";
+      const title = document.createElement("strong");
+      title.textContent = `${item.name || "She"} said YES!`;
+      const sub = document.createElement("span");
+      sub.textContent = `${formatTimestamp(item.answeredAt)} • ${item.device || "Unknown"}`;
+      meta.appendChild(title);
+      meta.appendChild(sub);
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn btn-ghost btn-sm";
+      del.textContent = "Clear";
+      del.addEventListener("click", async () => {
+        try {
+          await deleteProposalResponse(item.id);
+          loadResponses();
+        } catch (err) {
+          showToast(`Clear failed: ${err.message}`, { error: true });
+        }
+      });
+
+      row.appendChild(meta);
+      row.appendChild(del);
+      box.appendChild(row);
+    });
+  } catch (err) {
+    box.innerHTML = `<p class="muted">Could not load responses: ${err.message}</p>`;
+  }
+}
+
+$("refreshResponsesBtn")?.addEventListener("click", loadResponses);
 
 /* ---------- Populate Forms ---------- */
 function populateFontSelects() {

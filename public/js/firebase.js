@@ -25,6 +25,7 @@ import {
   orderBy,
   limit,
   getDocs,
+  deleteDoc,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
@@ -150,6 +151,29 @@ export async function fetchPublishHistory(maxItems = 8) {
   const q = query(collection(db, "history"), orderBy("publishedAt", "desc"), limit(maxItems));
   const snap = await getDocs(q);
   return snap.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
+}
+
+export async function recordProposalYes({ name = "Her", device = "Unknown" } = {}) {
+  if (!db) return false;
+  await addDoc(collection(db, "responses"), {
+    answer: "YES",
+    name: String(name).slice(0, 120),
+    device: String(device).slice(0, 40),
+    answeredAt: serverTimestamp()
+  });
+  return true;
+}
+
+export async function fetchProposalResponses(maxItems = 10) {
+  if (!db) return [];
+  const q = query(collection(db, "responses"), orderBy("answeredAt", "desc"), limit(maxItems));
+  const snap = await getDocs(q);
+  return snap.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
+}
+
+export async function deleteProposalResponse(id) {
+  if (!db || !id) return;
+  await deleteDoc(doc(db, "responses", id));
 }
 
 export function formatTimestamp(ts) {

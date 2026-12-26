@@ -24,6 +24,12 @@ rules_version = '2';
 // Collection: history/{historyId} (admin read/write)
 //   - Top-level map containing publish history snapshots (e.g., publishedAt, summary, data).
 //
+// Collection: responses/{responseId} (public create, admin read/delete, immutable)
+//   - answer: string (required, must equal 'YES')
+//   - name: string (required, max length 120)
+//   - device: string (required, max length 40)
+//   - answeredAt: timestamp (required, server timestamp matching request.time)
+//
 // All other paths are explicitly denied by default.
 // ===============================================================
 
@@ -51,6 +57,17 @@ service cloud.firestore {
     // Light top-level type safety without brittle nested key/timestamp checks
     function isValidPayload() {
       return request.resource.data is map;
+    }
+
+    // Strict schema validator for visitor proposal "YES" responses
+    function isValidProposalResponse(data) {
+      return data is map
+        && data.keys().hasAll(['answer', 'name', 'device', 'answeredAt'])
+        && data.keys().hasOnly(['answer', 'name', 'device', 'answeredAt'])
+        && data.answer == 'YES'
+        && data.name is string && data.name.size() <= 120
+        && data.device is string && data.device.size() <= 40
+        && data.answeredAt == request.time;
     }
 
     // ===============================================================
@@ -83,6 +100,13 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create, update: if isAdmin() && isValidPayload();
       allow delete: if isAdmin();
+    }
+
+    // Visitor proposal responses; public create-only (strictly validated), admin-only read/delete
+    match /responses/{responseId} {
+      allow create: if isValidProposalResponse(request.resource.data);
+      allow read, delete: if isAdmin();
+      allow update: if false;
     }
 
     // Explicit default deny for all other documents and collections
