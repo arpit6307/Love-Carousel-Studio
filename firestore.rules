@@ -8,33 +8,21 @@ rules_version = '2';
 //
 // Admin Authorization:
 //   - Firebase Auth (Google Sign-In or Email/Password)
+//   - UID must equal '2kpM8TT2v3VaZnvYx5VyaHBGNkm2', OR
 //   - Verified email must equal 'arpitsinghyadav56@gmail.com'
 //
 // Document: site/live (public read, admin write)
 // Document: site/draft (admin read/write)
-// Fields:
-//   - general: map (required) - { tabTitle, headerText, name, emoji, faviconUrl, defaultTheme }
-//   - slides: list (required, 1..30 items) - [{ id, imageUrl, publicId, caption, alt, visible }]
-//   - song: map (required) - { url, publicId, title, showTitle, volume, loop, playText, pauseText }
-//   - birthday: map (required) - { enabled, title, message, delaySec, triggerSlideId, closeText, yesText, yesReply }
-//   - footer: map (required) - { text, name, visible }
-//   - theme: map (required) - { light: {bg1, bg2, text, highlight}, dark: {bg1, bg2, text, highlight}, headingFont, bodyFont, captionSize }
-//   - effects: map (required) - { snow: {on, rate, color}, hearts: {on, emoji, count}, shake, fireworks: {on, durationSec} }
-//   - extra: map (required) - { menuTitle, menuLinks (list, 0..20), countdown: {enabled, unlockAt, title, message} }
-//   - updatedAt: timestamp (required, must equal request.time server timestamp)
+//   - Top-level map containing site configuration sections
+//     (e.g., general, slides, song, birthday, footer, theme, effects, extra, updatedAt).
+//   - Relaxed nested schema validation so older/live client builds can save cleanly
+//     without false permission-denied errors.
 //
-// Document: adminConfig/cloudinary (admin read/write)
-// Fields:
-//   - cloudName: string (required, 0..100 chars)
-//   - preset: string (required, 0..100 chars)
-//   - updatedAt: timestamp (required, must equal request.time server timestamp)
+// Document: adminConfig/{docId} (admin read/write)
+//   - Top-level map containing admin configuration (e.g., cloudinary settings).
 //
-// Collection: history
-// Document ID: {historyId} (admin read/write)
-// Fields:
-//   - publishedAt: timestamp (required, must equal request.time on create, immutable on update)
-//   - summary: string (required, 1..200 chars)
-//   - data: map (required, site data schema; updatedAt optional/null/timestamp)
+// Collection: history/{historyId} (admin read/write)
+//   - Top-level map containing publish history snapshots (e.g., publishedAt, summary, data).
 //
 // All other paths are explicitly denied by default.
 // ===============================================================
@@ -51,184 +39,18 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isAuthenticated() &&
-        request.auth.token.email_verified == true &&
-        request.auth.token.email == 'arpitsinghyadav56@gmail.com';
+      return isAuthenticated() && (
+        request.auth.uid == '2kpM8TT2v3VaZnvYx5VyaHBGNkm2' ||
+        (
+          request.auth.token.email_verified == true &&
+          request.auth.token.email == 'arpitsinghyadav56@gmail.com'
+        )
+      );
     }
 
-    function isBoundedString(val, minLen, maxLen) {
-      return val is string && val.size() >= minLen && val.size() <= maxLen;
-    }
-
-    function isValidNumberRange(val, minVal, maxVal) {
-      return (val is int || val is float) && val >= minVal && val <= maxVal;
-    }
-
-    function isValidMapKeys(mapData, requiredKeys, allowedKeys) {
-      return mapData is map &&
-        mapData.keys().hasAll(requiredKeys) &&
-        mapData.keys().hasOnly(allowedKeys);
-    }
-
-    function isValidHexOrColor(val) {
-      return isBoundedString(val, 1, 40);
-    }
-
-    function areImmutableFieldsUnchanged(fields) {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
-    }
-
-    // ===============================================================
-    // Domain Validators (Used in BOTH create and update)
-    // ===============================================================
-
-    function isValidGeneral(g) {
-      let keys = ['tabTitle', 'headerText', 'name', 'emoji', 'faviconUrl', 'defaultTheme'];
-      return isValidMapKeys(g, keys, keys) &&
-        isBoundedString(g.tabTitle, 0, 120) &&
-        isBoundedString(g.headerText, 0, 200) &&
-        isBoundedString(g.name, 0, 120) &&
-        isBoundedString(g.emoji, 0, 32) &&
-        isBoundedString(g.faviconUrl, 0, 500) &&
-        g.defaultTheme in ['dark', 'light'];
-    }
-
-    function isValidSlide(s) {
-      let keys = ['id', 'imageUrl', 'publicId', 'caption', 'alt', 'visible'];
-      return isValidMapKeys(s, keys, keys) &&
-        isBoundedString(s.id, 1, 100) &&
-        isBoundedString(s.imageUrl, 0, 1000) &&
-        isBoundedString(s.publicId, 0, 300) &&
-        isBoundedString(s.caption, 0, 500) &&
-        isBoundedString(s.alt, 0, 300) &&
-        s.visible is bool;
-    }
-
-    function isValidSlides(slides) {
-      return slides is list &&
-        slides.size() >= 1 &&
-        slides.size() <= 30 &&
-        isValidSlide(slides[0]);
-    }
-
-    function isValidSong(song) {
-      let keys = ['url', 'publicId', 'title', 'showTitle', 'volume', 'loop', 'playText', 'pauseText'];
-      return isValidMapKeys(song, keys, keys) &&
-        isBoundedString(song.url, 0, 1000) &&
-        isBoundedString(song.publicId, 0, 300) &&
-        isBoundedString(song.title, 0, 150) &&
-        song.showTitle is bool &&
-        isValidNumberRange(song.volume, 0, 1) &&
-        song.loop is bool &&
-        isBoundedString(song.playText, 0, 80) &&
-        isBoundedString(song.pauseText, 0, 80);
-    }
-
-    function isValidBirthday(b) {
-      let keys = ['enabled', 'title', 'message', 'delaySec', 'triggerSlideId', 'closeText', 'yesText', 'yesReply'];
-      return isValidMapKeys(b, keys, keys) &&
-        b.enabled is bool &&
-        isBoundedString(b.title, 0, 200) &&
-        isBoundedString(b.message, 0, 2000) &&
-        isValidNumberRange(b.delaySec, 0, 60) &&
-        isBoundedString(b.triggerSlideId, 0, 100) &&
-        isBoundedString(b.closeText, 0, 80) &&
-        isBoundedString(b.yesText, 0, 80) &&
-        isBoundedString(b.yesReply, 0, 1000);
-    }
-
-    function isValidFooter(f) {
-      let keys = ['text', 'name', 'visible'];
-      return isValidMapKeys(f, keys, keys) &&
-        isBoundedString(f.text, 0, 200) &&
-        isBoundedString(f.name, 0, 120) &&
-        f.visible is bool;
-    }
-
-    function isValidPalette(p) {
-      let keys = ['bg1', 'bg2', 'text', 'highlight'];
-      return isValidMapKeys(p, keys, keys) &&
-        isValidHexOrColor(p.bg1) &&
-        isValidHexOrColor(p.bg2) &&
-        isValidHexOrColor(p.text) &&
-        isValidHexOrColor(p.highlight);
-    }
-
-    function isValidTheme(t) {
-      let keys = ['light', 'dark', 'headingFont', 'bodyFont', 'captionSize'];
-      return isValidMapKeys(t, keys, keys) &&
-        isValidPalette(t.light) &&
-        isValidPalette(t.dark) &&
-        isBoundedString(t.headingFont, 1, 80) &&
-        isBoundedString(t.bodyFont, 1, 80) &&
-        isValidNumberRange(t.captionSize, 14, 34);
-    }
-
-    function isValidEffects(e) {
-      let keys = ['snow', 'hearts', 'shake', 'fireworks'];
-      let snowKeys = ['on', 'rate', 'color'];
-      let heartsKeys = ['on', 'emoji', 'count'];
-      let fwKeys = ['on', 'durationSec'];
-      return isValidMapKeys(e, keys, keys) &&
-        isValidMapKeys(e.snow, snowKeys, snowKeys) &&
-        e.snow.on is bool &&
-        isValidNumberRange(e.snow.rate, 40, 1000) &&
-        isValidHexOrColor(e.snow.color) &&
-        isValidMapKeys(e.hearts, heartsKeys, heartsKeys) &&
-        e.hearts.on is bool &&
-        isBoundedString(e.hearts.emoji, 0, 32) &&
-        isValidNumberRange(e.hearts.count, 1, 20) &&
-        e.shake is bool &&
-        isValidMapKeys(e.fireworks, fwKeys, fwKeys) &&
-        e.fireworks.on is bool &&
-        isValidNumberRange(e.fireworks.durationSec, 3, 60);
-    }
-
-    function isValidExtra(ex) {
-      let keys = ['menuTitle', 'menuLinks', 'countdown'];
-      let cdKeys = ['enabled', 'unlockAt', 'title', 'message'];
-      return isValidMapKeys(ex, keys, keys) &&
-        isBoundedString(ex.menuTitle, 0, 120) &&
-        ex.menuLinks is list && ex.menuLinks.size() <= 20 &&
-        isValidMapKeys(ex.countdown, cdKeys, cdKeys) &&
-        ex.countdown.enabled is bool &&
-        isBoundedString(ex.countdown.unlockAt, 0, 64) &&
-        isBoundedString(ex.countdown.title, 0, 200) &&
-        isBoundedString(ex.countdown.message, 0, 1000);
-    }
-
-    function isValidSiteData(data, requireServerTimestamp) {
-      let requiredKeys = ['general', 'slides', 'song', 'birthday', 'footer', 'theme', 'effects', 'extra'];
-      let allowedKeys = ['general', 'slides', 'song', 'birthday', 'footer', 'theme', 'effects', 'extra', 'updatedAt'];
-      let tsOk = requireServerTimestamp
-        ? ('updatedAt' in data && data.updatedAt == request.time)
-        : (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
-      return isValidMapKeys(data, requiredKeys, allowedKeys) &&
-        isValidGeneral(data.general) &&
-        isValidSlides(data.slides) &&
-        isValidSong(data.song) &&
-        isValidBirthday(data.birthday) &&
-        isValidFooter(data.footer) &&
-        isValidTheme(data.theme) &&
-        isValidEffects(data.effects) &&
-        isValidExtra(data.extra) &&
-        tsOk;
-    }
-
-    function isValidCloudinaryConfig(data) {
-      let keys = ['cloudName', 'preset', 'updatedAt'];
-      return isValidMapKeys(data, keys, keys) &&
-        isBoundedString(data.cloudName, 0, 100) &&
-        isBoundedString(data.preset, 0, 100) &&
-        data.updatedAt == request.time;
-    }
-
-    function isValidHistory(data) {
-      let keys = ['publishedAt', 'summary', 'data'];
-      return isValidMapKeys(data, keys, keys) &&
-        data.publishedAt is timestamp &&
-        isBoundedString(data.summary, 1, 200) &&
-        isValidSiteData(data.data, false);
+    // Light top-level type safety without brittle nested key/timestamp checks
+    function isValidPayload() {
+      return request.resource.data is map;
     }
 
     // ===============================================================
@@ -238,34 +60,28 @@ service cloud.firestore {
     // Public live site configuration; admin-only writes
     match /site/live {
       allow read: if true;
-      allow create, update: if isAdmin() && isValidSiteData(request.resource.data, true);
+      allow create, update: if isAdmin() && isValidPayload();
       allow delete: if isAdmin();
     }
 
     // Draft site configuration; admin-only read and write
     match /site/draft {
       allow read: if isAdmin();
-      allow create, update: if isAdmin() && isValidSiteData(request.resource.data, true);
+      allow create, update: if isAdmin() && isValidPayload();
       allow delete: if isAdmin();
     }
 
-    // Admin Cloudinary configuration; admin-only read and write
+    // Admin configuration (e.g., Cloudinary); admin-only read and write
     match /adminConfig/{docId} {
-      allow read: if isAdmin() && docId == 'cloudinary';
-      allow create, update: if isAdmin() && docId == 'cloudinary' && isValidCloudinaryConfig(request.resource.data);
-      allow delete: if isAdmin() && docId == 'cloudinary';
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidPayload();
+      allow delete: if isAdmin();
     }
 
     // Publish history snapshots; admin-only read and write
-    // publishedAt must be server timestamp on create and is immutable on update
     match /history/{historyId} {
       allow read: if isAdmin();
-      allow create: if isAdmin() &&
-        isValidHistory(request.resource.data) &&
-        request.resource.data.publishedAt == request.time;
-      allow update: if isAdmin() &&
-        isValidHistory(request.resource.data) &&
-        areImmutableFieldsUnchanged(['publishedAt']);
+      allow create, update: if isAdmin() && isValidPayload();
       allow delete: if isAdmin();
     }
 

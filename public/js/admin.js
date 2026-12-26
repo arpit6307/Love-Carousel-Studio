@@ -48,7 +48,7 @@ let savedDraftStr = "";
 let lastPublishedAt = null;
 let cloudinaryCfg = { cloudName: "oio2efzd", preset: "Love Carousel Saas" };
 let currentUser = null;
-let activeTab = "home";
+let activeTab = "dashboard";
 let editingSlideIndex = -1;
 let replaceTargetIndex = -1;
 let pendingAudioFile = null;
@@ -129,13 +129,13 @@ function pushPreview(extra = {}) {
   const frame = $("previewFrame");
   if (!frame?.contentWindow) return;
   const targetOrigin = window.location.origin === "null" ? "*" : window.location.origin;
-  const proposalOpen = activeTab === "text" && $("proposalAccordion")?.open;
+  const showProp = activeTab === "proposal";
   try {
     frame.contentWindow.postMessage(
       {
         type: "LOVE_CAROUSEL_PREVIEW",
         payload: draftData,
-        previewProposal: Boolean(extra.previewProposal ?? proposalOpen),
+        previewProposal: Boolean(extra.previewProposal ?? showProp),
         slideIndex: typeof extra.slideIndex === "number" ? extra.slideIndex : -1
       },
       targetOrigin
@@ -220,8 +220,27 @@ function updateCharCounts() {
   $("cntLoveMsg").textContent = `${($("bdayMessage").value || "").length}`;
 }
 
-/* ---------- Navigation (5 Bottom Tabs) ---------- */
-const TAB_TITLES = { home: "Home", photos: "Photos", song: "Song", text: "Text", style: "Style" };
+/* ---------- Navigation (9 Tabs) ---------- */
+const TAB_TITLES = {
+  dashboard: "Dashboard",
+  general: "General",
+  photos: "Photos",
+  song: "Song",
+  proposal: "Proposal",
+  footer: "Footer",
+  design: "Design",
+  effects: "Effects",
+  extra: "Extra"
+};
+function setMobileDrawer(open) {
+  const drawer = $("adminNavDrawer");
+  const backdrop = $("drawerBackdrop");
+  const btn = $("mobileMenuBtn");
+  drawer?.classList.toggle("open", open);
+  backdrop?.classList.toggle("hidden", !open);
+  btn?.setAttribute("aria-expanded", String(open));
+}
+
 function switchTab(tab) {
   activeTab = tab;
   $("topbarTitle").textContent = TAB_TITLES[tab] || "Admin";
@@ -229,10 +248,18 @@ function switchTab(tab) {
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.dataset.panel === tab));
   $("editorPane").scrollTop = 0;
   window.scrollTo({ top: 0, behavior: "smooth" });
-  if (tab === "text") renderTriggerSlideOptions();
+  setMobileDrawer(false);
+  if (tab === "proposal") renderTriggerSlideOptions();
   pushPreview();
 }
 document.querySelectorAll(".tab-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+$("dashGoPhotosBtn")?.addEventListener("click", () => switchTab("photos"));
+$("dashGoExtraBtn")?.addEventListener("click", () => switchTab("extra"));
+$("mobileMenuBtn")?.addEventListener("click", () => setMobileDrawer(true));
+$("closeDrawerBtn")?.addEventListener("click", () => setMobileDrawer(false));
+$("drawerBackdrop")?.addEventListener("click", () => setMobileDrawer(false));
+$("drawerLogoutBtn")?.addEventListener("click", () => logoutAdmin());
+$("topbarPreviewBtn")?.addEventListener("click", () => { $("previewPane").classList.add("open"); pushPreview(); });
 
 /* ---------- Login (Email + Forgot Password + Google + Shake) ---------- */
 function shakeLogin(msg) {
@@ -394,20 +421,20 @@ function populateForms() {
   updateCharCounts();
 }
 
-/* ---------- Photos Tab + Bottom Sheet + Undo ---------- */
+/* ---------- Photos Tab (Inline Full-Card Editor + Drag/Arrow Reorder + Undo) ---------- */
 function renderSlidesList() {
   const list = $("slidesList");
   list.innerHTML = "";
-  $("slideLimitHint").textContent = `${draftData.slides.length} / ${MAX_SLIDES} cards • Tap card to edit`;
+  $("slideLimitHint").textContent = `${draftData.slides.length} / ${MAX_SLIDES} cards • Drag to reorder`;
 
   draftData.slides.forEach((slide, idx) => {
-    const row = document.createElement("div");
-    row.className = `slide-row${slide.visible === false ? " is-hidden" : ""}`;
-    row.draggable = true;
-    row.addEventListener("dragstart", () => { dragSourceIndex = idx; row.classList.add("dragging"); });
-    row.addEventListener("dragend", () => { dragSourceIndex = null; row.classList.remove("dragging"); });
-    row.addEventListener("dragover", (e) => e.preventDefault());
-    row.addEventListener("drop", (e) => {
+    const card = document.createElement("div");
+    card.className = `slide-card-full${slide.visible === false ? " is-hidden" : ""}`;
+    card.draggable = true;
+    card.addEventListener("dragstart", () => { dragSourceIndex = idx; card.classList.add("dragging"); });
+    card.addEventListener("dragend", () => { dragSourceIndex = null; card.classList.remove("dragging"); });
+    card.addEventListener("dragover", (e) => e.preventDefault());
+    card.addEventListener("drop", (e) => {
       e.preventDefault();
       if (dragSourceIndex === null || dragSourceIndex === idx) return;
       const [moved] = draftData.slides.splice(dragSourceIndex, 1);
@@ -417,54 +444,132 @@ function renderSlidesList() {
       renderTriggerSlideOptions();
       markChanged({ slideIndex: idx });
     });
-    row.addEventListener("click", (e) => {
-      if (e.target.closest("button")) return;
-      openPhotoSheet(idx);
-    });
 
+    const thumbCol = document.createElement("div");
+    thumbCol.className = "slide-thumb-col";
     const img = document.createElement("img");
-    img.className = "slide-thumb";
-    img.src = optimizeCloudinaryUrl(slide.imageUrl, 200) || "";
+    img.className = "slide-thumb-lg";
+    img.src = optimizeCloudinaryUrl(slide.imageUrl, 240) || "";
     img.alt = slide.alt || `Slide ${idx + 1}`;
+    const dragHint = document.createElement("span");
+    dragHint.className = "drag-hint";
+    dragHint.textContent = "⋮⋮ Drag";
+    thumbCol.appendChild(img);
+    thumbCol.appendChild(dragHint);
 
-    const meta = document.createElement("div");
-    meta.className = "slide-meta";
-    const title = document.createElement("strong");
-    title.textContent = `${String(idx + 1).padStart(2, "0")} ${slide.caption || "Untitled"}`;
-    const sub = document.createElement("span");
-    sub.textContent = slide.visible === false ? "Hidden • Tap to edit" : "Edit / Hide / Delete";
-    meta.appendChild(title);
-    meta.appendChild(sub);
+    const body = document.createElement("div");
+    body.className = "slide-card-body";
 
-    const arrows = document.createElement("div");
-    arrows.className = "slide-reorder";
-    const up = document.createElement("button");
-    up.type = "button";
-    up.className = "mini-arrow";
-    up.textContent = "↑";
-    up.disabled = idx === 0;
-    up.addEventListener("click", () => {
+    const topRow = document.createElement("div");
+    topRow.className = "slide-top-row";
+    const badge = document.createElement("span");
+    badge.className = "card-badge";
+    badge.textContent = `Card ${String(idx + 1).padStart(2, "0")}`;
+
+    const actions = document.createElement("div");
+    actions.className = "slide-action-btns";
+
+    const mkBtn = (label, cls, fn, disabled = false) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = cls;
+      b.textContent = label;
+      b.disabled = disabled;
+      b.addEventListener("click", fn);
+      return b;
+    };
+
+    actions.appendChild(mkBtn("↑", "mini-arrow", () => {
       [draftData.slides[idx - 1], draftData.slides[idx]] = [draftData.slides[idx], draftData.slides[idx - 1]];
       renderSlidesList();
       markChanged({ slideIndex: idx - 1 });
-    });
-    const down = document.createElement("button");
-    down.type = "button";
-    down.className = "mini-arrow";
-    down.textContent = "↓";
-    down.disabled = idx >= draftData.slides.length - 1;
-    down.addEventListener("click", () => {
+    }, idx === 0));
+    actions.appendChild(mkBtn("↓", "mini-arrow", () => {
       [draftData.slides[idx + 1], draftData.slides[idx]] = [draftData.slides[idx], draftData.slides[idx + 1]];
       renderSlidesList();
       markChanged({ slideIndex: idx + 1 });
-    });
-    arrows.appendChild(up);
-    arrows.appendChild(down);
+    }, idx >= draftData.slides.length - 1));
+    actions.appendChild(mkBtn(slide.visible === false ? "Show" : "Hide", "btn btn-surface btn-xs", () => {
+      const visCount = draftData.slides.filter((x) => x.visible !== false).length;
+      if (slide.visible !== false && visCount <= MIN_SLIDES) {
+        showToast("Kam se kam 1 photo visible rehni chahiye.", { error: true });
+        return;
+      }
+      slide.visible = slide.visible === false;
+      renderSlidesList();
+      markChanged();
+    }));
+    actions.appendChild(mkBtn("Replace", "btn btn-surface btn-xs", () => {
+      replaceTargetIndex = idx;
+      $("replaceSlideFileInput").click();
+    }));
+    actions.appendChild(mkBtn("Delete", "btn btn-danger-soft btn-xs", () => {
+      if (draftData.slides.length <= MIN_SLIDES) {
+        showToast("Kam se kam 1 photo card zaroori hai.", { error: true });
+        return;
+      }
+      undoSnapshot = cloneData(draftData.slides);
+      draftData.slides.splice(idx, 1);
+      renderSlidesList();
+      renderTriggerSlideOptions();
+      markChanged();
+      showToast(`Card ${String(idx + 1).padStart(2, "0")} hata diya`, {
+        undo: () => {
+          if (undoSnapshot) {
+            draftData.slides = undoSnapshot;
+            undoSnapshot = null;
+            renderSlidesList();
+            renderTriggerSlideOptions();
+            markChanged();
+            showToast("Photo wapas aa gayi!");
+          }
+        },
+        duration: 5000
+      });
+    }));
 
-    row.appendChild(img);
-    row.appendChild(meta);
-    row.appendChild(arrows);
-    list.appendChild(row);
+    topRow.appendChild(badge);
+    topRow.appendChild(actions);
+
+    const capInput = document.createElement("input");
+    capInput.type = "text";
+    capInput.placeholder = "Caption shown on photo…";
+    capInput.value = slide.caption || "";
+    capInput.addEventListener("focus", () => pushPreview({ slideIndex: idx }));
+    capInput.addEventListener("input", () => {
+      slide.caption = capInput.value;
+      markChanged({ slideIndex: idx });
+    });
+
+    const subGrid = document.createElement("div");
+    subGrid.className = "slide-sub-grid";
+    const altInput = document.createElement("input");
+    altInput.type = "text";
+    altInput.placeholder = "Alt text (accessibility)";
+    altInput.value = slide.alt || "";
+    altInput.addEventListener("input", () => {
+      slide.alt = altInput.value;
+      markChanged();
+    });
+    const urlInput = document.createElement("input");
+    urlInput.type = "url";
+    urlInput.placeholder = "Image URL (https://…)";
+    urlInput.value = slide.imageUrl || "";
+    urlInput.addEventListener("input", () => {
+      slide.imageUrl = urlInput.value.trim();
+      img.src = optimizeCloudinaryUrl(slide.imageUrl, 240) || "";
+      markChanged({ slideIndex: idx });
+    });
+    subGrid.appendChild(altInput);
+    subGrid.appendChild(urlInput);
+
+    body.appendChild(topRow);
+    body.appendChild(capInput);
+    body.appendChild(subGrid);
+
+    card.appendChild(thumbCol);
+    card.appendChild(body);
+    list.appendChild(card);
   });
 }
 
@@ -763,8 +868,6 @@ bind("countdownUnlockAt", (v) => (draftData.extra.countdown.unlockAt = v));
 bind("countdownTitleInput", (v) => (draftData.extra.countdown.title = v));
 bind("countdownMsgInput", (v) => (draftData.extra.countdown.message = v));
 
-$("proposalAccordion").addEventListener("toggle", () => pushPreview());
-
 /* Ready Theme Presets */
 document.querySelectorAll(".theme-chip").forEach((chip) => {
   chip.addEventListener("click", () => {
@@ -780,7 +883,7 @@ document.querySelectorAll(".theme-chip").forEach((chip) => {
   });
 });
 
-/* Save Draft / Publish / Actions */
+/* Save Draft helper */
 async function saveDraftAction(label = "Draft saved!") {
   try {
     await saveDraftSite(draftData);
@@ -793,9 +896,15 @@ async function saveDraftAction(label = "Draft saved!") {
   }
 }
 
+/* ---------- Save buttons across tabs ---------- */
 $("savePhotosOrderBtn").addEventListener("click", () => saveDraftAction("Order save ho gaya!"));
 $("saveSongBtn").addEventListener("click", () => saveDraftAction("Song settings saved!"));
-$("saveTextDraftBtn").addEventListener("click", () => saveDraftAction("Text draft saved!"));
+$("saveGeneralBtn")?.addEventListener("click", () => saveDraftAction("General settings saved!"));
+$("saveProposalBtn")?.addEventListener("click", () => saveDraftAction("Proposal settings saved!"));
+$("saveFooterBtn")?.addEventListener("click", () => saveDraftAction("Footer settings saved!"));
+$("saveEffectsBtn")?.addEventListener("click", () => saveDraftAction("Effects settings saved!"));
+$("topbarSaveDraftBtn")?.addEventListener("click", () => saveDraftAction("Draft saved!"));
+$("topbarPublishBtn")?.addEventListener("click", () => $("homePublishBtn")?.click());
 
 $("homePublishBtn").addEventListener("click", async () => {
   const vis = draftData.slides.filter((s) => s.visible !== false && s.imageUrl.trim()).length;
